@@ -4,3 +4,4 @@ logpulse
 data/*.log
 data/*.csv
 parser_test
+test/parser_test
