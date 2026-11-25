@@ -80,23 +80,41 @@ int parse_log_line(const char *line, LogEntry *out) {
         return -1;
     }
 
-    /* 4. Status y bytes tras la segunda comilla */
+    /* 4. Status y bytes tras la segunda comilla (bytes puede ser '-' o numero) */
     const char *after_req = q2 + 1;
-    int status = 0;
-    unsigned long bytes = 0;
-    int chars_read = 0;
+    while (*after_req && isspace((unsigned char)*after_req)) {
+        after_req++;
+    }
 
-    int parsed = sscanf(after_req, " %d %lu%n", &status, &bytes, &chars_read);
-    if (parsed < 2 || status < 100 || status > 599) {
+    int status = 0;
+    int status_chars = 0;
+    if (sscanf(after_req, "%d%n", &status, &status_chars) != 1 || status < 100 || status > 599) {
         return -1;
     }
     out->status_code = status;
+
+    const char *bytes_p = after_req + status_chars;
+    while (*bytes_p && isspace((unsigned char)*bytes_p)) {
+        bytes_p++;
+    }
+
+    unsigned long bytes = 0;
+    const char *after_bytes = bytes_p;
+    if (*bytes_p == '-' && (*(bytes_p + 1) == '\0' || isspace((unsigned char)*(bytes_p + 1)))) {
+        bytes = 0;
+        after_bytes = bytes_p + 1;
+    } else {
+        int bytes_chars = 0;
+        if (sscanf(bytes_p, "%lu%n", &bytes, &bytes_chars) != 1) {
+            return -1;
+        }
+        after_bytes = bytes_p + bytes_chars;
+    }
     out->bytes = bytes;
 
     /* 5. Tiempo de respuesta opcional al final (en segundos) */
-    const char *tail = after_req + chars_read;
-    const char *last_quote = strrchr(tail, '"');
-    const char *rt_start = last_quote ? (last_quote + 1) : tail;
+    const char *last_quote = strrchr(after_bytes, '"');
+    const char *rt_start = last_quote ? (last_quote + 1) : after_bytes;
 
     while (*rt_start && (isspace((unsigned char)*rt_start) || *rt_start == '"')) {
         rt_start++;
