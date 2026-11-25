@@ -3,3 +3,4 @@ logpulse
 *.o
 data/*.log
 data/*.csv
+parser_test
