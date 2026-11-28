@@ -7,7 +7,7 @@ OBJS_LP := $(SRCS_LP:.c=.o)
 
 .PHONY: all clean run gen tsan valgrind
 
-all: loggen
+all: loggen logpulse
 
 loggen: src/loggen.c
 	$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS)
