@@ -7,7 +7,7 @@ loggen: src/loggen.c
 	$(CC) $(CFLAGS) -o loggen src/loggen.c
 
 test/parser_test: src/parser.c test/parser_test.c include/metrics.h
-	$(CC) $(CFLAGS) -o test/parser_test src/parser.c test/parser_test.c
+	$(CC) $(CFLAGS) -o test/parser_test src/parser.c test/parser_test.c -lm
 
 test: test/parser_test
 	./test/parser_test data/access_1m.log
