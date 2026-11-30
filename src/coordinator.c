@@ -51,7 +51,6 @@ static int install_signal_handlers(void) {
     if (sigaction(SIGTERM, &sa, NULL) == -1) return -1;
     if (sigaction(SIGCHLD, &sa, NULL) == -1) return -1;
 
-    /* Evitar terminacion abrupta si un trabajador cierra el pipe */
     struct sigaction ign;
     memset(&ign, 0, sizeof(ign));
     ign.sa_handler = SIG_IGN;
@@ -158,16 +157,18 @@ static void *status_thread_fn(void *arg) {
                 if (ev.worker_id >= 0 && ev.worker_id < st->num_workers) {
                     if (ipc_shm_lock(ipc) == 0) {
                         WorkerSlot *w = &ipc->shm->workers[ev.worker_id];
-                        if (ev.type == EVT_STARTED)  w->state = WORKER_RUNNING;
-                        if (ev.type == EVT_FINISHED) w->state = WORKER_FINISHED;
-                        if (ev.type == EVT_ERROR)    w->state = WORKER_ERROR;
-                        snprintf(w->last_message, sizeof(w->last_message),
-                                 "%s", ev.message);
+                        if (w->state != WORKER_CRASHED) {
+                            if (ev.type == EVT_STARTED)  w->state = WORKER_RUNNING;
+                            if (ev.type == EVT_FINISHED) w->state = WORKER_FINISHED;
+                            if (ev.type == EVT_ERROR)    w->state = WORKER_ERROR;
+                            snprintf(w->last_message, sizeof(w->last_message),
+                                     "%s", ev.message);
+                        }
                         ipc_shm_unlock(ipc);
                     }
                 }
             } else {
-                pipe_open = 0; /* Todos los hijos cerraron su escritura */
+                pipe_open = 0;
             }
         }
 
@@ -247,9 +248,26 @@ int coordinator_run(const AppConfig *cfg) {
             g_sig_pipe_wr = -1;
             restore_default_signals();
 
+            /* Notificar inicio por la tuberia de estado */
+            StatusEvent ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.worker_id = i;
+            ev.pid = getpid();
+            ev.type = EVT_STARTED;
+            snprintf(ev.message, sizeof(ev.message),
+                     "Procesando %.100s", cfg->files[i]);
+            ipc_send_status(ipc.status_pipe[1], &ev);
+
             int rc = worker_main(i, cfg, &ipc);
+
+            /* Notificar cierre o error por la tuberia de estado */
+            ev.type = (rc == 0) ? EVT_FINISHED : EVT_ERROR;
+            snprintf(ev.message, sizeof(ev.message), "%s",
+                     (rc == 0) ? "Lectura completada" : "Error al procesar archivo");
+            ipc_send_status(ipc.status_pipe[1], &ev);
+
             ipc_destroy(&ipc, 0); /* El hijo nunca llama shm_unlink */
-            _exit(rc);
+            _exit((rc == 0) ? 0 : 1);
         }
 
         /* --- PROCESO COORDINADOR --- */
@@ -284,11 +302,9 @@ int coordinator_run(const AppConfig *cfg) {
 
     ui_run(cfg, &ipc);
 
-    /* Cierre ordenado si la UI salio por tecla 'q' */
     coordinator_request_shutdown();
     pthread_join(status_tid, NULL);
 
-    /* Barrido final de seguridad: cero zombis */
     while (waitpid(-1, NULL, 0) > 0) { }
 
     restore_default_signals();
