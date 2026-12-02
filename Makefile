@@ -2,12 +2,13 @@ CC      := gcc
 CFLAGS  := -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -pthread -Iinclude
 LDFLAGS := -pthread -lrt -lm
 
-SRCS_LP := src/main.c src/coordinator.c src/ipc.c src/stubs_dev.c
+SRCS_LP := src/main.c src/coordinator.c src/ipc.c \
+           src/bounded_buffer.c src/worker.c src/stubs_dev.c
 OBJS_LP := $(SRCS_LP:.c=.o)
 
 .PHONY: all clean run gen tsan valgrind
 
-all: loggen
+all: loggen logpulse
 
 loggen: src/loggen.c
 	$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS)
